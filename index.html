@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inversion - Gravity Runner</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #111;
+            color: #fff;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        canvas {
+            background-color: #000;
+            border-top: 4px solid #ff0044;
+            border-bottom: 4px solid #ff0044;
+            box-shadow: 0 0 30px rgba(255, 0, 68, 0.3);
+        }
+        #ui {
+            position: absolute;
+            top: 50px;
+            text-align: center;
+            pointer-events: none;
+            width: 100%;
+            text-transform: uppercase;
+        }
+        h1 { margin: 0; font-size: 28px; letter-spacing: 5px; color: #ff0044; }
+        .score { font-size: 20px; color: #fff; margin-top: 10px; }
+        #message {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 24px; font-weight: bold; color: #fff;
+            text-align: center; pointer-events: none;
+        }
+        .highlight { color: #ff0044; }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <h1>Inversion</h1>
+        <div class="score">Distance: <span id="dist">0</span>m</div>
+    </div>
+    <div id="message">
+        PRESS <span class="highlight">SPACE</span> OR <span class="highlight">CLICK</span> TO INVERT GRAVITY<br><br>
+        <span style="font-size: 16px; color: #888;">CLICK HERE TO START</span>
+    </div>
+    <canvas id="gameCanvas" width="900" height="400"></canvas>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const distDisplay = document.getElementById("dist");
+        const msgBox = document.getElementById("message");
+
+        let gameActive = false;
+        let frames = 0;
+        let distance = 0;
+        let baseSpeed = 6;
+        let currentSpeed = 6;
+
+        // Player Entity
+        const player = {
+            x: 100, y: 200, size: 24,
+            vy: 0, gravity: 0.8,
+            color: "#fff",
+            draw: function() {
+                ctx.fillStyle = this.color;
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = "#ffffff";
+                ctx.fillRect(this.x, this.y, this.size, this.size);
+                ctx.shadowBlur = 0;
+            },
+            update: function() {
+                this.vy += this.gravity;
+                this.y += this.vy;
+
+                // Floor collision
+                if (this.y + this.size >= canvas.height) {
+                    this.y = canvas.height - this.size;
+                    this.vy = 0;
+                }
+                // Ceiling collision
+                if (this.y <= 0) {
+                    this.y = 0;
+                    this.vy = 0;
+                }
+            },
+            invert: function() {
+                this.gravity *= -1;
+                // Add a tiny vertical boost to make flips feel snappy
+                this.vy = this.gravity < 0 ? -2 : 2; 
+            }
+        };
+
+        // Obstacles
+        let obstacles = [];
+
+        class Obstacle {
+            constructor(x, y, w, h, isLethal = true) {
+                this.x = x; this.y = y; this.w = w; this.h = h;
+                this.passed = false;
+            }
+            update() {
+                this.x -= currentSpeed;
+            }
+            draw() {
+                ctx.fillStyle = "#ff0044";
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = "#ff0044";
+                ctx.fillRect(this.x, this.y, this.w, this.h);
+                ctx.shadowBlur = 0;
+            }
+        }
+
+        function spawnObstacles() {
+            // Spawn logic based on frames
+            let spawnRate = Math.max(40, 90 - Math.floor(frames / 100)); // Gets faster
+
+            if (frames % spawnRate === 0) {
+                let type = Math.floor(Math.random() * 3);
+                let w = 30 + Math.random() * 40;
+                
+                if (type === 0) {
+                    // Block on bottom
+                    let h = 40 + Math.random() * 120;
+                    obstacles.push(new Obstacle(canvas.width, canvas.height - h, w, h));
+                } else if (type === 1) {
+                    // Block on top
+                    let h = 40 + Math.random() * 120;
+                    obstacles.push(new Obstacle(canvas.width, 0, w, h));
+                } else {
+                    // Floating block in middle
+                    let h = 80;
+                    let y = 100 + Math.random() * 120;
+                    obstacles.push(new Obstacle(canvas.width, y, w, h));
+                }
+            }
+        }
+
+        function checkCollisions() {
+            for (let obs of obstacles) {
+                // AABB Collision
+                if (player.x < obs.x + obs.w &&
+                    player.x + player.size > obs.x &&
+                    player.y < obs.y + obs.h &&
+                    player.y + player.size > obs.y) {
+                    gameOver();
+                }
+            }
+        }
+
+        function gameOver() {
+            gameActive = false;
+            msgBox.innerHTML = `SHATTERED<br><br>Distance: <span class="highlight">${Math.floor(distance)}m</span><br><br><span style="font-size: 16px; color: #888;">CLICK TO RESTART</span>`;
+            msgBox.style.display = "block";
+            
+            // Shatter effect
+            ctx.fillStyle = "rgba(255, 0, 68, 0.5)";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        function startGame() {
+            gameActive = true;
+            frames = 0;
+            distance = 0;
+            currentSpeed = baseSpeed;
+            obstacles = [];
+            player.y = canvas.height - player.size;
+            player.vy = 0;
+            player.gravity = 0.8;
+            msgBox.style.display = "none";
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        function gameLoop() {
+            if (!gameActive) return;
+
+            // Trail effect background clear
+            ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Difficulty scaling
+            currentSpeed = baseSpeed + (frames * 0.002);
+            distance += (currentSpeed / 10);
+            distDisplay.innerText = Math.floor(distance);
+
+            spawnObstacles();
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                obstacles[i].update();
+                obstacles[i].draw();
+                
+                // Cleanup
+                if (obstacles[i].x + obstacles[i].w < 0) {
+                    obstacles.splice(i, 1);
+                }
+            }
+
+            player.update();
+            player.draw();
+
+            checkCollisions();
+
+            frames++;
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Inputs
+        function handleInput() {
+            if (gameActive) {
+                player.invert();
+            } else {
+                startGame();
+            }
+        }
+
+        window.addEventListener("keydown", (e) => {
+            if (e.code === "Space") handleInput();
+        });
+        window.addEventListener("mousedown", handleInput);
+
+    </script>
+</body>
+</html>
